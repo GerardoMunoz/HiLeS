@@ -1,7 +1,3 @@
-**Your request in English:** “Could you explain the graphical components and then explain the example?”
-
-Yes. I will first describe the graphical notation based on your definitions, and then explain how the window-cleaning example uses those components.
-
 # 1. Graphical components
 
 Your notation combines Petri net elements with data connections and functional components.
@@ -182,8 +178,4 @@ I think the example illustrates three important characteristics of HiLeS:
 There is also an important distinction between the external and internal representations of a component.
 
 For example, `righthand.MoveAndSpray` can be represented as a single component in the main model, even though its implementation may involve several internal operations.
-
-**One observation:** I understand `nextPosition` as the component responsible for both calculating the next cleaning position and deciding when the entire window has been covered. This is a useful abstraction because it keeps the geometric algorithm separate from the Petri net that coordinates the robot.
-
-Your example is therefore not simply a Petri net for cleaning a window. It demonstrates how HiLeS combines Petri nets, data connections, and encapsulated functional components in a single executable model.
 
