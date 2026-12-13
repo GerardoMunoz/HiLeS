@@ -1,6 +1,6 @@
 # 1. Graphical components
 
-Your notation combines Petri net elements with data connections and functional components.
+The notation combines Petri net elements with data connections and functional components.
 
 ### 1.1 Places
 
