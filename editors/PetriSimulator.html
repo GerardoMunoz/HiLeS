@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Object-Oriented Petri Nets</title>
+
+<style>
+body {
+    font-family: Arial, sans-serif;
+    margin: 25px;
+    background: #f4f6f8;
+    color: #263238;
+}
+
+h1 { text-align: center; }
+
+.networks {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: 25px;
+}
+
+.panel {
+    background: white;
+    padding: 18px;
+    border-radius: 10px;
+    box-shadow: 0 2px 8px #0002;
+}
+
+canvas {
+    width: 100%;
+    height: 280px;
+    border: 1px solid #ddd;
+    border-radius: 6px;
+    background: #fff;
+}
+
+.legend {
+    font-size: 13px;
+    margin-top: 12px;
+    line-height: 1.8;
+}
+
+.red { color: #e53935; }
+.gray { color: #78909c; }
+
+button {
+    padding: 7px 12px;
+    margin-top: 10px;
+    cursor: pointer;
+}
+</style>
+</head>
+
+<body>
+
+<h1>Object-Oriented Petri Net Simulator</h1>
+
+<div class="networks">
+    <div class="panel">
+        <h2>Petri Net 1</h2>
+        <canvas id="net1" width="600" height="280"></canvas>
+        <button onclick="resetNet(0)">Reset Net 1</button>
+        <div class="legend">
+            <span class="red">● Red transition:</span> Enabled<br>
+            <span class="gray">● Gray transition:</span> Disabled<br>
+            Click a place to toggle its token.<br>
+            Click an enabled transition to fire it.
+        </div>
+    </div>
+
+    <div class="panel">
+        <h2>Petri Net 2</h2>
+        <canvas id="net2" width="600" height="280"></canvas>
+        <button onclick="resetNet(1)">Reset Net 2</button>
+        <div class="legend">
+            <span class="red">● Red transition:</span> Enabled<br>
+            <span class="gray">● Gray transition:</span> Disabled<br>
+            Click a place to toggle its token.<br>
+            Click an enabled transition to fire it.
+        </div>
+    </div>
+</div>
+
+<script>
+
+// ==================================================
+// 1. PLACE CLASS
+// ==================================================
+
+class Place {
+    constructor(id, x, y, tokens = 0) {
+        this.id = id;
+        this.x = x;
+        this.y = y;
+        this.tokens = tokens;
+    }
+
+    toggleToken() {
+        this.tokens = this.tokens > 0 ? 0 : 1;
+    }
+
+    addToken(n = 1) {
+        this.tokens += n;
+    }
+
+    removeToken(n = 1) {
+        if (this.tokens >= n) {
+            this.tokens -= n;
+            return true;
+        }
+        return false;
+    }
+}
+
+
+// ==================================================
+// 2. TRANSITION CLASS
+// ==================================================
+
+class Transition {
+    constructor(id, x, y) {
+        this.id = id;
+        this.x = x;
+        this.y = y;
+    }
+}
+
+
+// ==================================================
+// 3. ARC CLASS
+// ==================================================
+
+class Arc {
+    constructor(place, transition, type, weight = 1) {
+        this.place = place;
+        this.transition = transition;
+        this.type = type; // PRE or POST
+        this.weight = weight;
+    }
+}
+
+
+// ==================================================
+// 4. PETRI NET CLASS
+// ==================================================
+
+class PetriNet {
+
+    constructor() {
+        this.places = [];
+        this.transitions = [];
+        this.arcs = [];
+    }
+
+    addPlace(place) {
+        this.places.push(place);
+    }
+
+    addTransition(transition) {
+        this.transitions.push(transition);
+    }
+
+    addArc(arc) {
+        this.arcs.push(arc);
+    }
+
+    getPreArcs(transition) {
+        return this.arcs.filter(
+            a => a.transition === transition && a.type === "PRE"
+        );
+    }
+
+    getPostArcs(transition) {
+        return this.arcs.filter(
+            a => a.transition === transition && a.type === "POST"
+        );
+    }
+
+    // Check whether a transition is enabled
+
+    isEnabled(transition) {
+
+        const preArcs = this.getPreArcs(transition);
+
+        return preArcs.every(
+            arc => arc.place.tokens >= arc.weight
+        );
+    }
+
+    // Fire a transition
+
+    fire(transition) {
+
+        if (!this.isEnabled(transition)) {
+            return false;
+        }
+
+        // Consume input tokens
+
+        this.getPreArcs(transition).forEach(arc => {
+            arc.place.removeToken(arc.weight);
+        });
+
+        // Produce output tokens
+
+        this.getPostArcs(transition).forEach(arc => {
+            arc.place.addToken(arc.weight);
+        });
+
+        return true;
+    }
+
+    togglePlace(place) {
+        place.toggleToken();
+    }
+
+    reset(initialMarking) {
+        this.places.forEach((place, i) => {
+            place.tokens = initialMarking[i] ?? 0;
+        });
+    }
+}
+
+
+// ==================================================
+// 5. CANVAS RENDERER AND INTERACTION
+// ==================================================
+
+class PetriNetCanvas {
+
+    constructor(canvas, net) {
+        this.canvas = canvas;
+        this.ctx = canvas.getContext("2d");
+        this.net = net;
+
+        this.canvas.addEventListener(
+            "click",
+            event => this.handleClick(event)
+        );
+
+        this.draw();
+    }
+
+    draw() {
+
+        const ctx = this.ctx;
+
+        ctx.clearRect(
+            0, 0,
+            this.canvas.width,
+            this.canvas.height
+        );
+
+        // Draw arcs
+
+        this.net.arcs.forEach(arc => {
+
+            const p = arc.place;
+            const t = arc.transition;
+
+            ctx.beginPath();
+
+            if (arc.type === "PRE") {
+                ctx.moveTo(p.x + 20, p.y);
+                ctx.lineTo(t.x - 12, t.y);
+            } else {
+                ctx.moveTo(t.x + 12, t.y);
+                ctx.lineTo(p.x - 20, p.y);
+            }
+
+            ctx.strokeStyle = "#455a64";
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            // Arrowhead
+
+            const start = arc.type === "PRE" ? p : t;
+            const end = arc.type === "PRE" ? t : p;
+
+            this.drawArrow(end.x, end.y, start.x, start.y);
+        });
+
+        // Draw places
+
+        this.net.places.forEach(place => {
+
+            ctx.beginPath();
+            ctx.arc(place.x, place.y, 21, 0, Math.PI * 2);
+
+            ctx.fillStyle = "#e3f2fd";
+            ctx.fill();
+
+            ctx.strokeStyle = "#1565c0";
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            // Tokens
+
+            if (place.tokens === 1) {
+                ctx.beginPath();
+                ctx.arc(place.x, place.y, 7, 0, Math.PI * 2);
+                ctx.fillStyle = "#1565c0";
+                ctx.fill();
+            } else if (place.tokens > 1) {
+                ctx.fillStyle = "#1565c0";
+                ctx.font = "bold 14px Arial";
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                ctx.fillText(place.tokens, place.x, place.y);
+            }
+
+            ctx.fillStyle = "#263238";
+            ctx.font = "14px Arial";
+            ctx.textAlign = "center";
+            ctx.fillText(
+                place.id,
+                place.x,
+                place.y + 37
+            );
+        });
+
+        // Draw transitions
+
+        this.net.transitions.forEach(transition => {
+
+            const enabled = this.net.isEnabled(transition);
+
+            ctx.fillStyle = enabled ? "#e53935" : "#90a4ae";
+
+            ctx.fillRect(
+                transition.x - 10,
+                transition.y - 24,
+                20,
+                48
+            );
+
+            ctx.strokeStyle = "#37474f";
+            ctx.strokeRect(
+                transition.x - 10,
+                transition.y - 24,
+                20,
+                48
+            );
+
+            ctx.fillStyle = "#263238";
+            ctx.font = "14px Arial";
+            ctx.textAlign = "center";
+
+            ctx.fillText(
+                transition.id,
+                transition.x,
+                transition.y + 42
+            );
+        });
+    }
+
+    drawArrow(x, y, fromX, fromY) {
+
+        const ctx = this.ctx;
+
+        const angle = Math.atan2(y - fromY, x - fromX);
+
+        const size = 9;
+
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+
+        ctx.lineTo(
+            x - size * Math.cos(angle - Math.PI / 6),
+            y - size * Math.sin(angle - Math.PI / 6)
+        );
+
+        ctx.lineTo(
+            x - size * Math.cos(angle + Math.PI / 6),
+            y - size * Math.sin(angle + Math.PI / 6)
+        );
+
+        ctx.closePath();
+
+        ctx.fillStyle = "#455a64";
+        ctx.fill();
+    }
+
+    handleClick(event) {
+
+        const rect = this.canvas.getBoundingClientRect();
+
+        const x = (event.clientX - rect.left) *
+                  this.canvas.width / rect.width;
+
+        const y = (event.clientY - rect.top) *
+                  this.canvas.height / rect.height;
+
+        // Check places first
+
+        for (const place of this.net.places) {
+
+            const distance = Math.hypot(
+                x - place.x,
+                y - place.y
+            );
+
+            if (distance <= 21) {
+
+                this.net.togglePlace(place);
+                this.draw();
+                return;
+            }
+        }
+
+        // Check transitions
+
+        for (const transition of this.net.transitions) {
+
+            const inside =
+                x >= transition.x - 12 &&
+                x <= transition.x + 12 &&
+                y >= transition.y - 25 &&
+                y <= transition.y + 25;
+
+            if (inside) {
+
+                if (this.net.fire(transition)) {
+                    this.draw();
+                }
+
+                return;
+            }
+        }
+    }
+}
+
+
+// ==================================================
+// 6. BUILD EXAMPLE PETRI NETS
+// ==================================================
+
+function createNet1() {
+
+    const net = new PetriNet();
+
+    const p1 = new Place("P1", 80, 140, 1);
+    const p2 = new Place("P2", 260, 140, 0);
+    const p3 = new Place("P3", 450, 140, 0);
+
+    const t1 = new Transition("T1", 170, 140);
+    const t2 = new Transition("T2", 355, 140);
+
+    net.addPlace(p1);
+    net.addPlace(p2);
+    net.addPlace(p3);
+
+    net.addTransition(t1);
+    net.addTransition(t2);
+
+    net.addArc(new Arc(p1, t1, "PRE"));
+    net.addArc(new Arc(p2, t1, "POST"));
+
+    net.addArc(new Arc(p2, t2, "PRE"));
+    net.addArc(new Arc(p3, t2, "POST"));
+
+    return net;
+}
+
+
+function createNet2() {
+
+    const net = new PetriNet();
+
+    const p1 = new Place("P1", 80, 90, 1);
+    const p2 = new Place("P2", 80, 210, 1);
+    const p3 = new Place("P3", 450, 140, 0);
+
+    const t1 = new Transition("T1", 260, 90);
+    const t2 = new Transition("T2", 260, 210);
+
+    net.addPlace(p1);
+    net.addPlace(p2);
+    net.addPlace(p3);
+
+    net.addTransition(t1);
+    net.addTransition(t2);
+
+    net.addArc(new Arc(p1, t1, "PRE"));
+    net.addArc(new Arc(p2, t1, "PRE"));
+    net.addArc(new Arc(p3, t1, "POST"));
+
+    net.addArc(new Arc(p2, t2, "PRE"));
+    net.addArc(new Arc(p1, t2, "POST"));
+
+    return net;
+}
+
+
+// ==================================================
+// 7. INITIALIZATION
+// ==================================================
+
+const nets = [];
+const renderers = [];
+const initialMarkings = [];
+
+function initialize() {
+
+    const net1 = createNet1();
+    const net2 = createNet2();
+
+    nets.push(net1, net2);
+
+    initialMarkings.push(
+        net1.places.map(p => p.tokens),
+        net2.places.map(p => p.tokens)
+    );
+
+    renderers.push(
+        new PetriNetCanvas(
+            document.getElementById("net1"),
+            net1
+        ),
+        new PetriNetCanvas(
+            document.getElementById("net2"),
+            net2
+        )
+    );
+}
+
+function resetNet(index) {
+
+    nets[index].reset(initialMarkings[index]);
+    renderers[index].draw();
+}
+
+initialize();
+
+</script>
+
+</body>
+</html>
