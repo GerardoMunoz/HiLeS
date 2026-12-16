@@ -65,6 +65,7 @@ The important point is that both SH and Tokenizer encapsulate internal Petri net
 ![?](images/example_clean_window.png)
 
 
+
 # 2. Window-cleaning example
 
 The example represents a robot cleaning a window using two arms and a camera.
@@ -178,4 +179,247 @@ I think the example illustrates three important characteristics of HiLeS:
 There is also an important distinction between the external and internal representations of a component.
 
 For example, `righthand.MoveAndSpray` can be represented as a single component in the main model, even though its implementation may involve several internal operations.
+---
+
+![?](images/example_Node_class.png)
+
+
+# 4. HiLeS Object-Oriented Example: Pub/Sub Node
+
+This example illustrates how HiLeS combines Object-Oriented Programming (OOP), Petri nets, categorical data flow, and execution multiplicity to represent a simple Publish/Subscribe (Pub/Sub) communication mechanism.
+
+The example defines a `Node` class with three main components:
+
+- A constructor (`__init__`) that initializes the node.
+- A `subscribe()` method that registers callbacks associated with a topic.
+- A `publish()` method that invokes all callbacks registered for a given topic.
+
+Each method has its own graphical HiLeS network describing its behavior.
+
+## 4.1. Class Definition
+
+The outer rectangle represents the scope of the `Node` class. It contains the Python imports, class declaration, method declarations, and their corresponding graphical behavioral models.
+
+The class imports:
+
+```python
+import json
+import random
+import hiles
+```
+
+The `random` module is used to generate a node identifier, while `hiles` provides the callback invocation mechanism.
+
+## 4.2. Constructor: `__init__()`
+
+The constructor is defined as:
+
+```python
+def __init__(
+    self,
+    prefix: UTF8 = "HiLeS/robot0/",
+    node_name: UTF8 = ""
+) -> None:
+```
+
+Its purpose is to initialize the node's identity and its subscription database.
+
+### Node name generation
+
+The graphical network implements the following logic:
+
+1. Receive the `prefix` and `node_name` parameters.
+2. Generate a random unsigned 32-bit integer.
+3. Convert the generated integer into a UTF8 string.
+4. Use a logical OR operation to select the node name:
+   - If `node_name` is not empty, use the supplied name.
+   - Otherwise, concatenate `prefix` with the generated identifier.
+
+Conceptually:
+
+```python
+generated_name = str(random.randint(0, 2**32 - 1))
+
+self.node_name = node_name or (prefix + generated_name)
+```
+
+### Subscription database initialization
+
+The constructor also initializes the `subscriptions` attribute:
+
+```python
+self.subscriptions: DICT<UTF8, ARRAY<I32>> = {}
+```
+
+This dictionary associates each topic with an array of callback identifiers.
+
+Its type is:
+
+```text
+DICT<UTF8, ARRAY<I32>>
+```
+
+Where:
+
+- `UTF8` represents the topic name.
+- `ARRAY<I32>` represents the callback identifiers registered for that topic.
+
+The dictionary is initially empty.
+
+## 4.3. Subscribe Method
+
+The method declaration is:
+
+```python
+def subscribe(topic: UTF8, callback_id: I32):
+```
+
+Its purpose is to associate a callback identifier with a topic.
+
+The graphical network implements:
+
+```python
+subscriptions[topic].append(callback_id)
+```
+
+The operation works as follows:
+
+1. Receive the topic and callback identifier.
+2. Access the corresponding entry in `subscriptions`.
+3. Append the callback identifier to the topic's array.
+4. Complete the method execution.
+
+If the topic does not exist, the dictionary access creates an empty array for that key before appending the callback identifier.
+
+For example, after the following registrations:
+
+```python
+subscribe("temperature", 101)
+subscribe("temperature", 102)
+subscribe("pressure", 103)
+```
+
+The dictionary contains:
+
+```python
+{
+    "temperature": [101, 102],
+    "pressure": [103]
+}
+```
+
+The subscription database is a shared class attribute: different method executions can access and modify the same stored information.
+
+## 4.4. Publish Method
+
+The method declaration is:
+
+```python
+def publish(topic: UTF8, msg: I8*n2):
+```
+
+Its purpose is to dispatch a message to every callback registered for the specified topic.
+
+The graphical network performs two main operations:
+
+1. Retrieve the callback identifiers associated with the topic.
+2. Invoke the callback associated with each identifier.
+
+Conceptually:
+
+```python
+for callback_id in subscriptions[topic]:
+    hiles.call_id(callback_id, msg)
+```
+
+### Execution multiplicity
+
+An important feature of this example is the use of HiLeS multiplicity notation.
+
+The subscription lookup produces:
+
+```text
+callback_id*n1
+```
+
+This represents `n1` callback identifiers.
+
+The functional block:
+
+```python
+hiles.call_id(callback_id, msg)
+```
+
+is also associated with the multiplicity `*n1`.
+
+Consequently, HiLeS creates `n1` independent execution instances of the functional operation.
+
+Each instance receives:
+
+- One callback identifier.
+- The complete message argument.
+
+The message has the type:
+
+```text
+I8*n2
+```
+
+Here, `n2` represents the multiplicity of the message data. It does not determine the number of callback invocations.
+
+Therefore, the execution semantics are:
+
+\[
+\forall i \in \{1,\ldots,n1\}:
+\quad hiles.call\_id(callback\_id_i,msg)
+\]
+
+Each callback receives the same message, independently of the number of elements contained in it.
+
+If no callbacks are registered for the topic, the operation produces zero callback invocations.
+
+### Distinguishing data multiplicity from execution multiplicity
+
+This example illustrates an important distinction in HiLeS:
+
+| Notation | Meaning |
+|---|---|
+| `I8*n2` | A categorical value containing `n2` elements |
+| `callback_id*n1` | `n1` callback identifiers |
+| `*n1` on a functional block | `n1` independent execution instances |
+
+The number of elements in an input argument does not automatically determine the number of functional executions.
+
+Instead, execution multiplicity is explicitly represented in the graphical model.
+
+## 4.5. Independent Method Execution and Shared State
+
+The three methods belong to the same `Node` object, but each has its own behavioral network and control-flow path.
+
+The constructor initializes the shared subscription database. The `subscribe()` method modifies it, while `publish()` reads it to determine which callbacks must be invoked.
+
+Importantly, the methods do not need to merge their control-flow paths just because they access the same attribute.
+
+Each method maintains its own execution and return behavior.
+
+This illustrates how HiLeS can represent:
+
+- Shared object attributes.
+- Independent method execution.
+- Multiple accesses to shared categorical data.
+- Multiple functional executions generated from a single graphical operation.
+
+## 4.6. What This Example Demonstrates
+
+The `Node` example illustrates several important HiLeS capabilities:
+
+1. **Graphical Object-Oriented Programming:** Class declarations, attributes, methods, and method behaviors are represented within a common graphical scope.
+2. **Typed categorical data:** Method parameters and attributes have explicit categories.
+3. **Shared state:** Multiple methods can access and modify the same dictionary.
+4. **Implicit collection initialization:** Accessing a previously undefined dictionary key creates an empty array.
+5. **Execution multiplicity:** A single functional block can represent multiple independent executions.
+6. **Separation of data and execution multiplicity:** The size of a message does not determine how many callbacks are invoked.
+7. **Independent method control flow:** Each method retains its own execution and completion path.
+
+Together, these features demonstrate how HiLeS can describe object-oriented and event-driven software using graphical Petri net models, without requiring explicit graphical loop structures.
 
