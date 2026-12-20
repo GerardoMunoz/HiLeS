@@ -502,6 +502,3 @@ The HiLeS representation separates the scheduling behavior into three main mecha
 - **Conditional selection:** FILTER evaluates the execution-time condition for each task and selects the identifiers of tasks that are due.
 - **Method invocation:** MAP applies the `update()` method to each selected Task object, resolving its identifier through `hiles.obj_id()`.
 
-This representation separates task selection from task execution and allows the compiler to optimize the resulting graph. For example, FILTER followed by MAP may be compiled into a single loop with a conditional invocation, avoiding the allocation of an intermediate array.
-
-Task execution is sequential and follows the ordering established by the `add()` method.
