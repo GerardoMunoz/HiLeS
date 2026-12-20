@@ -62,11 +62,13 @@ The important point is that both SH and Tokenizer encapsulate internal Petri net
 
 ---
 
-![?](images/example_clean_window.png)
+
 
 
 
 # 2. Window-cleaning example
+
+![?](images/example_clean_window.png)
 
 The example represents a robot cleaning a window using two arms and a camera.
 
@@ -179,12 +181,15 @@ I think the example illustrates three important characteristics of HiLeS:
 There is also an important distinction between the external and internal representations of a component.
 
 For example, `righthand.MoveAndSpray` can be represented as a single component in the main model, even though its implementation may involve several internal operations.
+
 ---
 
-![?](images/example_Node_class.png)
 
 
 # 4. HiLeS Object-Oriented Example: Pub/Sub Node
+
+![?](images/example_Node_class.png)
+
 
 This example illustrates how HiLeS combines Object-Oriented Programming (OOP), Petri nets, categorical data flow, and execution multiplicity to represent a simple Publish/Subscribe (Pub/Sub) communication mechanism.
 
@@ -369,10 +374,8 @@ Here, `n2` represents the multiplicity of the message data. It does not determin
 
 Therefore, the execution semantics are:
 
-\[
-\forall i \in \{1,\ldots,n1\}:
-\quad hiles.call\_id(callback\_id_i,msg)
-\]
+$$\forall i \in \{1,\ldots,n1\}:
+\quad hiles.call\_id(callback\_id_i,msg)$$
 
 Each callback receives the same message, independently of the number of elements contained in it.
 
@@ -400,7 +403,7 @@ The constructor initializes the shared subscription database. The `subscribe()` 
 
 Importantly, the methods do not need to merge their control-flow paths just because they access the same attribute.
 
-Each method maintains its own execution and return behavior.
+Each method maintains its own execution except when they share simple structures, such as a `return` without parameters.
 
 This illustrates how HiLeS can represent:
 
@@ -423,3 +426,82 @@ The `Node` example illustrates several important HiLeS capabilities:
 
 Together, these features demonstrate how HiLeS can describe object-oriented and event-driven software using graphical Petri net models, without requiring explicit graphical loop structures.
 
+
+# 5. Scheduler class
+
+![?](images/example_Scheduler_class.png)
+
+
+The `Scheduler` class manages the execution of registered tasks according to their individual execution periods. It maintains an ordered collection of task identifiers and periodically checks whether each task is due for execution.
+
+The class is represented in HiLeS as an object whose persistent state is stored in Sample and Hold (SH) components, while its methods are implemented as independent Functional Blocks.
+
+## 5.1. Attributes
+
+- **tasks**: An array of `USIZE` values containing the identifiers of registered Task objects. The identifiers allow the Scheduler to access the corresponding object instances through `hiles.obj_id()`.
+
+The array is initialized as empty:
+
+```python
+self.tasks: ARRAY<USIZE> = []
+```
+
+## 5.2. Methods
+
+### `__init__()`
+
+Initializes the Scheduler instance and creates an empty array for storing task identifiers.
+
+### `add(task_id: USIZE)`
+
+Registers a Task object in the Scheduler.
+
+The method:
+1. Appends the task identifier to the `tasks` array.
+2. Sorts the array according to the priority of the corresponding Task objects.
+
+This ordering determines the sequence in which tasks are considered for execution.
+
+### `run()`
+
+Implements the scheduling cycle.
+
+The method continuously performs the following operations:
+
+1. Reads the current system time using `time.ticks_ms()`.
+2. Iterates over the registered task identifiers.
+3. Uses an array FILTER operation to evaluate whether each task is due for execution. The condition is:
+
+   ```python
+   time.ticks_diff(
+       now,
+       hiles.obj_id(task_id).next_run
+   ) >= 0
+   ```
+
+4. The FILTER operation produces an array containing the identifiers of tasks whose execution deadlines have arrived.
+5. A MAP operation invokes the `update()` method on each selected Task object.
+6. Performs garbage collection using `gc.collect()`.
+7. Waits for 1 ms using `time.sleep_ms(1)` before starting the next scheduling cycle.
+
+The FILTER operation uses a diamond-shaped decision component. Its Boolean outputs distinguish tasks that satisfy the execution condition from those that do not. The true branch supplies the selected task identifiers to the MAP operation; the false branch does not invoke the task update operation.
+
+An empty task array, or an empty FILTER result, is handled without requiring any task invocation. The array operations complete normally, allowing the scheduling cycle to continue.
+
+### `stats()`
+
+Collects the execution statistics of all registered tasks.
+
+For each Task object, the method retrieves its metrics through `task.metrics.stats()` and adds its configured execution period. The resulting information is organized in a dictionary indexed by task name.
+
+## 5.3. Graphical implementation
+
+The HiLeS representation separates the scheduling behavior into three main mechanisms:
+
+- **Persistent state:** The SH component stores the array of registered task identifiers.
+- **Conditional selection:** FILTER evaluates the execution-time condition for each task and selects the identifiers of tasks that are due.
+- **Method invocation:** MAP applies the `update()` method to each selected Task object, resolving its identifier through `hiles.obj_id()`.
+
+This representation separates task selection from task execution and allows the compiler to optimize the resulting graph. For example, FILTER followed by MAP may be compiled into a single loop with a conditional invocation, avoiding the allocation of an intermediate array.
+
+Task execution is sequential and follows the ordering established by the `add()` method.
