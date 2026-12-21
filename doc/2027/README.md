@@ -403,7 +403,7 @@ The constructor initializes the shared subscription database. The `subscribe()` 
 
 Importantly, the methods do not need to merge their control-flow paths just because they access the same attribute.
 
-Each method maintains its own execution except when they share simple structures, such as a `return` without parameters.
+Each method maintains its own execution and return behavior.
 
 This illustrates how HiLeS can represent:
 
