@@ -502,3 +502,145 @@ The HiLeS representation separates the scheduling behavior into three main mecha
 - **Conditional selection:** FILTER evaluates the execution-time condition for each task and selects the identifiers of tasks that are due.
 - **Method invocation:** MAP applies the `update()` method to each selected Task object, resolving its identifier through `hiles.obj_id()`.
 
+
+# 6. OLED Class
+
+![?](images/example_OLED_class.png)
+
+
+The `OLED` class provides a visual interface for monitoring the system's watchdog information. It receives statistics published through a HiLeS Node, stores the latest values, and periodically updates an OLED display using an I²C connection.
+
+This example demonstrates how HiLeS represents an embedded object-oriented application combining event-driven communication, persistent object attributes, and periodic task execution.
+
+## 6.1. Class Overview
+
+The `OLED` class inherits from `Task` and implements three methods:
+
+- `__init__()`: Initializes the OLED display and subscribes to the watchdog statistics topic.
+- `on_watchdog_stats()`: Receives and processes watchdog messages.
+- `update()`: Periodically refreshes the OLED display using the latest received statistics.
+
+The class receives a `Node` object as a constructor argument. Consequently, it can use the Node's communication interface without importing or creating another Node instance.
+
+The display is initialized through an I²C interface using the SSD1306 driver.
+
+## 6.2. Object Initialization
+
+The constructor receives three arguments:
+
+```python
+def __init__(
+    self,
+    node: Node,
+    i2c: I2C,
+    period_ms: U32 = 100
+) -> None:
+```
+
+The `node` argument provides access to the communication system, while `i2c` provides the hardware interface for the OLED display. The `period_ms` argument defines the execution period inherited from the `Task` class.
+
+During initialization, the method:
+
+1. Creates the SSD1306 display instance.
+2. Configures the display dimensions.
+3. Subscribes to the `watchdog/stats` topic.
+4. Registers `on_watchdog_stats()` as the message callback.
+
+The subscription is established through:
+
+```python
+node.subscribe(
+    "watchdog/stats",
+    self.on_watchdog_stats
+)
+```
+
+The callback registration does not execute the method immediately. It associates the method with future messages published under the specified topic.
+
+## 6.3. Watchdog Statistics Reception
+
+The `on_watchdog_stats()` method is invoked whenever the Node receives a message published under the `watchdog/stats` topic.
+
+Its input is a byte array containing a UTF-8 encoded JSON message:
+
+```python
+def on_watchdog_stats(
+    self,
+    msg: U8*n
+) -> None:
+```
+
+The method decodes the JSON message:
+
+```python
+self.stats = json.loads(msg)
+```
+
+The resulting data contains the watchdog information, including:
+
+| Field | Category | Description |
+|---|---|---|
+| `mem_free` | `USIZE` | Available memory |
+| `mem_alloc` | `USIZE` | Allocated memory |
+| `uptime_ms` | `USIZE` | System uptime in milliseconds |
+
+The `stats` attribute is represented by a Sample and Hold (SH) component in the HiLeS diagram.
+
+The Hold retains the latest received statistics, allowing other methods to access the information independently of the callback execution.
+
+## 6.4. Periodic Display Update
+
+The `update()` method is periodically executed by the Scheduler according to the task period.
+
+It reads the persistent `stats` attribute and extracts the information required by the display:
+
+```python
+mem_free = self.stats["mem_free"]
+mem_alloc = self.stats["mem_alloc"]
+uptime = self.stats["uptime_ms"] // 1000
+```
+
+The method then clears the display, writes the monitoring information, and refreshes the OLED:
+
+```python
+self.oled.fill(0)
+
+self.oled.text("Free: {} B".format(mem_free), 0, 22)
+self.oled.text("Alloc: {} B".format(mem_alloc), 0, 34)
+self.oled.text("Uptime: {} s".format(uptime), 0, 46)
+
+self.oled.show()
+```
+
+The display therefore presents the latest available watchdog information whenever `update()` executes.
+
+## 6.5. HiLeS Graphical Representation
+
+The HiLeS diagram represents the class through its constructor and two operational methods.
+
+### Constructor
+
+The constructor graph represents the initialization of the OLED display and the subscription to the `watchdog/stats` topic.
+
+The Node object is received as an input argument. Its reference is used to invoke the subscription method and register the callback.
+
+### Callback
+
+The `on_watchdog_stats()` graph represents the event-driven execution path.
+
+When a message arrives:
+
+1. The message is received through the `msg` input.
+2. The JSON decoder processes the message.
+3. The resulting dictionary is connected to the `stats` Hold.
+4. The Hold retains the most recently received statistics.
+
+### Update
+
+The `update()` graph represents the periodic execution path.
+
+It reads the `stats` Hold, extracts the required values, and invokes the OLED display operations.
+
+The callback and update method are independent execution paths. They communicate through the persistent `stats` attribute rather than through a direct control-flow connection.
+
+
