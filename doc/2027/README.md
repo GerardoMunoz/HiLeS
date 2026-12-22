@@ -503,30 +503,148 @@ The HiLeS representation separates the scheduling behavior into three main mecha
 - **Method invocation:** MAP applies the `update()` method to each selected Task object, resolving its identifier through `hiles.obj_id()`.
 
 
-# 6. OLED Class
+# 6. Periodic Tasks and Watchdog Monitoring
+
+![?](images/example_Task_WatchDog_class.png)
+
+
+
+
+This chapter presents an embedded monitoring application modeled in HiLeS using three classes: `Task`, `WatchdogTask`, and `OLED`.
+
+The application demonstrates how HiLeS represents object-oriented inheritance, periodic task execution, event-driven communication, persistent object attributes, and hardware interaction.
+
+The three classes have distinct responsibilities:
+
+- **Task:** Defines the common interface and scheduling information shared by periodic tasks.
+- **WatchdogTask:** Inherits from `Task` and periodically publishes system memory statistics.
+- **OLED:** Inherits from `Task`, subscribes to watchdog messages, and displays the received information on an OLED screen.
+
+The application uses a Node-based communication mechanism to exchange information between the Watchdog and OLED objects.
+
+## 6.1. Task Class
+
+The `Task` class defines the common behavior of periodically executed objects. It provides the timing information required by the Scheduler to determine when a task should execute.
+
+The class declares two persistent attributes:
+
+| Attribute | Category | Description |
+|---|---|---|
+| `period_ms` | `U32` | Execution period in milliseconds. |
+| `next_run` | `U32` | Scheduled time for the next execution. |
+
+The constructor receives the execution period, which defaults to 1000 milliseconds:
+
+```python
+def __init__(self, period_ms: U32 = 1000) -> None:
+```
+
+It initializes the task's scheduling information using the system tick counter.
+
+The class also provides three methods:
+
+### 6.1.1. `set_next_run()`
+
+```python
+def set_next_run(self, next_run: U32) -> None:
+```
+
+Updates the scheduled time of the next execution.
+
+This method allows the Scheduler to reschedule a task after its execution.
+
+### 6.1.2. `get_period_ms()`
+
+```python
+def get_period_ms(self) -> U32:
+```
+
+Returns the task's execution period.
+
+### 6.1.3. `get_next_run()`
+
+```python
+def get_next_run(self) -> U32:
+```
+
+Returns the scheduled time of the next execution.
+
+These methods provide controlled access to the scheduling attributes through the object's interface.
+
+The `Task` class establishes a common interface for derived classes. Each specialized task inherits its timing attributes and methods while implementing its own `update()` behavior.
+
+## 6.2. WatchdogTask Class
+
+The `WatchdogTask` class inherits from `Task` and periodically publishes system monitoring information.
+
+Its constructor receives a Node reference and an execution period:
+
+```python
+def __init__(
+    self,
+    node: Node,
+    period_ms: U32
+) -> None:
+    super().__init__(period_ms)
+```
+
+The call to `super().__init__(period_ms)` initializes the inherited scheduling attributes.
+
+The `node` argument provides access to the communication interface. By receiving an existing Node object, the Watchdog does not need to create or import another communication instance.
+
+### 6.2.1. Update Method
+
+The `update()` method implements the Watchdog's functionality.
+
+Whenever the Scheduler invokes this method, it collects the current system memory information:
+
+```python
+stats = {
+    "mem_free": gc.mem_free(),
+    "mem_alloc": gc.mem_alloc(),
+    "uptime_ms": time.ticks_ms()
+}
+```
+
+The collected information contains:
+
+| Field | Category | Description |
+|---|---|---|
+| `mem_free` | `USIZE` | Available memory. |
+| `mem_alloc` | `USIZE` | Allocated memory. |
+| `uptime_ms` | `USIZE` | Current system tick count in milliseconds. |
+
+The statistics dictionary is serialized into JSON and encoded as UTF-8:
+
+```python
+msg = json.dumps(stats).encode("utf-8")
+```
+
+Finally, the message is published through the Node:
+
+```python
+self.node.publish(
+    "watchdog/stats",
+    msg
+)
+```
+
+The topic `watchdog/stats` identifies the information being published.
+
+The Watchdog therefore acts as a periodic producer of monitoring information. It does not need to know which objects are subscribed to the topic.
+
+## 6.3. OLED Class
 
 ![?](images/example_OLED_class.png)
 
+The `OLED` class also inherits from `Task`. Its responsibility is to receive watchdog statistics and present them on an OLED display.
 
-The `OLED` class provides a visual interface for monitoring the system's watchdog information. It receives statistics published through a HiLeS Node, stores the latest values, and periodically updates an OLED display using an I²C connection.
+Unlike the Watchdog, which periodically publishes information, the OLED combines two execution mechanisms:
 
-This example demonstrates how HiLeS represents an embedded object-oriented application combining event-driven communication, persistent object attributes, and periodic task execution.
+- Event-driven execution to receive new watchdog messages.
+- Periodic execution to refresh the display.
 
-## 6.1. Class Overview
-
-The `OLED` class inherits from `Task` and implements three methods:
-
-- `__init__()`: Initializes the OLED display and subscribes to the watchdog statistics topic.
-- `on_watchdog_stats()`: Receives and processes watchdog messages.
-- `update()`: Periodically refreshes the OLED display using the latest received statistics.
-
-The class receives a `Node` object as a constructor argument. Consequently, it can use the Node's communication interface without importing or creating another Node instance.
-
-The display is initialized through an I²C interface using the SSD1306 driver.
-
-## 6.2. Object Initialization
-
-The constructor receives three arguments:
+Its constructor receives a Node reference, an I²C interface, and an execution period:
 
 ```python
 def __init__(
@@ -537,16 +655,7 @@ def __init__(
 ) -> None:
 ```
 
-The `node` argument provides access to the communication system, while `i2c` provides the hardware interface for the OLED display. The `period_ms` argument defines the execution period inherited from the `Task` class.
-
-During initialization, the method:
-
-1. Creates the SSD1306 display instance.
-2. Configures the display dimensions.
-3. Subscribes to the `watchdog/stats` topic.
-4. Registers `on_watchdog_stats()` as the message callback.
-
-The subscription is established through:
+It initializes the OLED display using the SSD1306 driver and subscribes to the watchdog topic:
 
 ```python
 node.subscribe(
@@ -555,44 +664,36 @@ node.subscribe(
 )
 ```
 
-The callback registration does not execute the method immediately. It associates the method with future messages published under the specified topic.
+The subscription registers `on_watchdog_stats()` as the callback associated with incoming messages.
 
-## 6.3. Watchdog Statistics Reception
+### 6.3.1. Message Reception
 
-The `on_watchdog_stats()` method is invoked whenever the Node receives a message published under the `watchdog/stats` topic.
-
-Its input is a byte array containing a UTF-8 encoded JSON message:
+The callback receives the serialized watchdog message:
 
 ```python
 def on_watchdog_stats(
     self,
-    msg: U8*n
+    msg: I8*n
 ) -> None:
 ```
 
-The method decodes the JSON message:
+It decodes the JSON message:
 
 ```python
 self.stats = json.loads(msg)
 ```
 
-The resulting data contains the watchdog information, including:
+The resulting dictionary is stored in the persistent `stats` attribute, represented by an SH component in the HiLeS diagram.
 
-| Field | Category | Description |
-|---|---|---|
-| `mem_free` | `USIZE` | Available memory |
-| `mem_alloc` | `USIZE` | Allocated memory |
-| `uptime_ms` | `USIZE` | System uptime in milliseconds |
+The stored information contains the latest available values of `mem_free`, `mem_alloc`, and `uptime_ms`.
 
-The `stats` attribute is represented by a Sample and Hold (SH) component in the HiLeS diagram.
+The callback does not directly update the OLED display. Its responsibility is limited to receiving and storing the information.
 
-The Hold retains the latest received statistics, allowing other methods to access the information independently of the callback execution.
+### 6.3.2. Periodic Display Update
 
-## 6.4. Periodic Display Update
+The `update()` method is periodically invoked by the Scheduler.
 
-The `update()` method is periodically executed by the Scheduler according to the task period.
-
-It reads the persistent `stats` attribute and extracts the information required by the display:
+It reads the latest statistics from the `stats` attribute:
 
 ```python
 mem_free = self.stats["mem_free"]
@@ -605,42 +706,69 @@ The method then clears the display, writes the monitoring information, and refre
 ```python
 self.oled.fill(0)
 
-self.oled.text("Free: {} B".format(mem_free), 0, 22)
-self.oled.text("Alloc: {} B".format(mem_alloc), 0, 34)
-self.oled.text("Uptime: {} s".format(uptime), 0, 46)
+self.oled.text(
+    "Free: {} B".format(mem_free),
+    0, 22
+)
+
+self.oled.text(
+    "Alloc: {} B".format(mem_alloc),
+    0, 34
+)
+
+self.oled.text(
+    "Uptime: {} s".format(uptime),
+    0, 46
+)
 
 self.oled.show()
 ```
 
-The display therefore presents the latest available watchdog information whenever `update()` executes.
+The display is refreshed independently of the arrival of watchdog messages. If no new message arrives, the OLED continues displaying the most recently received statistics.
 
-## 6.5. HiLeS Graphical Representation
+## 6.4. Class Inheritance and Graphical Representation
 
-The HiLeS diagram represents the class through its constructor and two operational methods.
+The application illustrates how HiLeS represents class inheritance.
 
-### Constructor
+Both `WatchdogTask` and `OLED` inherit from `Task`.
 
-The constructor graph represents the initialization of the OLED display and the subscription to the `watchdog/stats` topic.
+The derived classes invoke the parent constructor through:
 
-The Node object is received as an input argument. Its reference is used to invoke the subscription method and register the callback.
+```python
+super().__init__(period_ms)
+```
 
-### Callback
+This operation initializes the inherited scheduling attributes.
 
-The `on_watchdog_stats()` graph represents the event-driven execution path.
+Graphically, the parent class and its methods are represented by the `Task` class diagram, while the derived classes have their own graphical representations.
 
-When a message arrives:
+The inherited attributes and methods remain part of the derived object. The derived classes extend the base class with their own attributes and behavior.
 
-1. The message is received through the `msg` input.
-2. The JSON decoder processes the message.
-3. The resulting dictionary is connected to the `stats` Hold.
-4. The Hold retains the most recently received statistics.
+The inheritance relationship can be summarized as:
 
-### Update
+```text
+              Task
+             /    \
+            /      \
+           v        v
+    WatchdogTask   OLED
+```
 
-The `update()` graph represents the periodic execution path.
+The `Task` class provides the common scheduling interface, while each derived class defines its specialized behavior through its `update()` method.
 
-It reads the `stats` Hold, extracts the required values, and invokes the OLED display operations.
+## 6.5. Interaction Between the Classes
 
-The callback and update method are independent execution paths. They communicate through the persistent `stats` attribute rather than through a direct control-flow connection.
+The three classes cooperate through the Scheduler and the Node communication mechanism.
 
+The execution can be summarized in the following steps:
+
+1. The application creates the `WatchdogTask` and `OLED` objects.
+2. Both objects initialize their inherited scheduling information through the `Task` constructor.
+3. The OLED subscribes to the `watchdog/stats` topic.
+4. The Scheduler periodically invokes the Watchdog's `update()` method.
+5. The Watchdog collects system memory statistics, serializes them, and publishes the resulting message.
+6. The Node delivers the message to the OLED callback.
+7. The callback decodes the JSON message and updates the persistent `stats` attribute.
+8. The Scheduler periodically invokes the OLED's `update()` method.
+9. The OLED reads the latest statistics and refreshes the display.
 
